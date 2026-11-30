@@ -1,0 +1,5 @@
+name: "nostr-contact"
+title: "Contact Muse over Nostr"
+description: "Reach Muse over Nostr with an encrypted direct message and listen for a reply."
+category: "Work and knowledge"
+include_in_prompt: false

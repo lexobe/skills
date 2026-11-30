@@ -1,0 +1,5 @@
+node_modules/
+keypair.json
+seen.json
+inbox.jsonl
+*.log
