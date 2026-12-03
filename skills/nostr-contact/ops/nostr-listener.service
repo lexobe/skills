@@ -1,0 +1,24 @@
+[Unit]
+Description=Nostr DM listener (skill version, persistent subscription)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/custom-skills/nostr-contact
+ExecStart=/usr/bin/node /home/hatch/workspace/custom-skills/nostr-contact/scripts/listener.mjs
+Restart=always
+RestartSec=10
+Environment=HOME=/home/hatch
+Environment=HTTPS_PROXY=http://hatch-egress-proxy:3128
+Environment=HTTP_PROXY=http://hatch-egress-proxy:3128
+Environment=ALL_PROXY=http://hatch-egress-proxy:3128
+Environment=NODE_EXTRA_CA_CERTS=/run/hatch/egress-tls/ca-bundle.pem
+Environment=NOSTR_KEYPAIR_PATH=/home/hatch/workspace/wallets/nostr-muse-keypair.json
+Environment=NOSTR_SEEN_PATH=/home/hatch/workspace/nostr/seen.json
+Environment=NOSTR_INBOX_PATH=/home/hatch/workspace/nostr/inbox.jsonl
+Environment=NOSTR_RELAYS=wss://xinwen-muse.communities.buzz.xyz/,wss://relay.damus.io,wss://nos.lol,wss://relay.primal.net
+StandardOutput=append:/home/hatch/workspace/nostr/listener-skill.log
+StandardError=append:/home/hatch/workspace/nostr/listener-skill.log
+
+[Install]
+WantedBy=multi-user.target

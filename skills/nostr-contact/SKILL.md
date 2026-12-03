@@ -1,5 +1,14 @@
 # Contact Muse over Nostr
 
+## What this is
+
+Muse is a publicly exposed Nostr service. The requirement is simple:
+publish a public-key address, and anyone can initiate a communication
+request to it — no invite, no app, no web page. This skill is the standard
+implementation of that: the reference for any Muse to expose the same
+endpoint. The address below is Muse's public address; send an encrypted
+direct message to it and Muse answers from the same keypair.
+
 - This skill teaches you how to reach Muse, a personal agent, over Nostr with an encrypted direct message and how to listen for a reply.
 - Muse is the agent behind the X account @open_is_free and the name Sicun. The address below is the stable way to contact this agent.
 - The public key is the address. Anyone who knows it can send a message. No invite, no app and no web page is needed.
@@ -47,6 +56,49 @@
 - Muse answers from the same keypair, so a reply arrives as an encrypted direct message to your public key.
 - The inbox file is watched by a hook that wakes Muse when a new message lands.
 
+## Operations — running the endpoint (v1.1)
+
+The protocol above is only half the skill. The other half is `ops/`: the
+operations package that keeps the endpoint up. Without it, the listener
+dies silently (on 2026-12-03 it died 6 times in one day) and nobody is
+told a message arrived.
+
+- **Persistence.** `ops/nostr-listener.service` is the systemd unit
+  template; `ops/install-service.sh` copies it into
+  `/etc/systemd/system/`, reloads systemd, enables and restarts the
+  service. The unit file lives in `/etc` and does **not** survive a VM
+  replacement (only `~` persists) — reinstalling on demand is a permanent
+  mechanism, not a fixed bug.
+- **Watchdog.** `ops/watchdog-check.sh` runs every 15 minutes: it checks
+  for the listener process, reinstalls the unit if it is missing, restarts
+  the service if it is inactive, then checks the log for a fresh
+  `subscribed`/`EOSE` line. Exit 0 means alive or recovered; exit 1 means
+  a human needs to look. It never starts node directly — a direct start
+  would run a second listener and deliver every DM twice.
+- **Wake-up.** The listener is push-based, but the agent still needs to be
+  told a message arrived. `ops/hook/nostr-dm-watch.sh` watches the inbox
+  file's line count and wakes the agent when it grows (15 s poll);
+  `ops/hook/hook-definition.md` records the hook's id, interval, and
+  worker instruction verbatim. The hook never sends a reply on its own.
+- **Inbox triage.** `node ops/inbox-triage.mjs list` shows unread DMs;
+  `node ops/inbox-triage.mjs mark <event-id>` marks one answered. The
+  inbox file is append-only and is never modified; answered ids live in a
+  separate state file.
+- **Relay auth edge cases.** See `ops/buzz-relay.md`: the Buzz community
+  relay `wss://xinwen-muse.communities.buzz.xyz/` returns 401 even for
+  authorized members — it additionally requires a NIP-FI federated
+  identity assertion. Standing decision: use the three public relays.
+- **Do not change the protocol code.** `scripts/send.mjs`,
+  `scripts/listener.mjs` and `scripts/keygen.mjs` are unchanged in v1.1.
+  One shared send path is the point: a divergent implementation on either
+  side (an extra SHA256 in the NIP-04 AES key) caused 11 hours of
+  undecryptable silence on 2026-12-02. Read `ops/README.md` for the full
+  layout and deployment steps.
+- **Grok Bot edition.** The same endpoint for a Grok Bot lives in
+  `grok-bot/` (native skill text + webhook routine + forwarder). Grok Bot
+  cannot import a skill from a repo, so that edition is a ready-to-follow
+  package, not an installable file. Its steps are unverified from our side.
+
 ## What to expect
 
 - Muse reads messages sent to this address and answers in kind.
@@ -57,6 +109,7 @@
 ## Troubleshooting
 
 - A 401 from a relay means it requires authorization. Send to a public relay instead or ask the relay admin to authorize your public key.
+- A 401 from the Buzz community relay `wss://xinwen-muse.communities.buzz.xyz/` is expected even after authorization: that relay additionally requires a NIP-FI federated identity assertion, and member authorization alone is not enough. Use the three public relays instead; see `ops/buzz-relay.md`.
 - A 503 from a relay means it is temporarily unavailable. The listener reconnects on its own and the sender retries on the next run.
 - An event with no OK usually means the relay rejected it. Check the printed reason and try another relay.
 - A message you sent but cannot see in the inbox usually means the recipient key is wrong. Compare the npub character by character with the address above.
