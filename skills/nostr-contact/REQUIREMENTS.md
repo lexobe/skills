@@ -282,3 +282,41 @@ request to it. No invite, no app, no web page.
   reinstalls; xinwen-muse 401 / NIP-FI assertion; 2026-12-03 v1.1.0
   verification (self-loop `804c8553…`, stranger `6557f8cb…`,
   kill-and-recover ~9 s, hook fired new: 2).
+
+## 9. v2 (2026-12-14): install = account + verified core channel
+
+Review of v1.1 found the mechanism sound but the install manual: keygen,
+send and listen were separate steps, nothing published the node's profile,
+nothing proved the channel worked, the systemd unit baked in one machine's
+paths (and the forever-401 Buzz relay), keygen silently overwrote an
+existing identity, send never resent after a NIP-42 AUTH challenge, and
+the listener trusted unverified signatures.
+
+v2 contract, any node:
+
+- R9.1 `npm install && node scripts/install.mjs --name <name>` is the
+  whole install. It creates the node's account (0600, idempotent — re-runs
+  keep the same npub), publishes kind 0 / 10002 / 3, sends a structured
+  hello DM (`nostr-node-hello`, fresh nonce) to the core account, and
+  exits 0 only after verifying the core's signed ack (`nostr-node-ack`,
+  same nonce). Hello delivered but unacked exits 3; retry reuses identity.
+- R9.2 The core account is a server in exactly one sense: its listener
+  runs `NOSTR_AUTO_ACK=1` and acks fresh hellos automatically (one ack per
+  hello event id ever, persisted; per-sender rate limit; never to self).
+  Ordinary DMs are never auto-answered.
+- R9.3 One shared code path (`scripts/lib.mjs`) for install/send/listen/
+  keygen on every node, core included. Event signatures are verified
+  before decrypting or trusting mentions.
+- R9.4 The systemd unit is generated from actual paths at install time;
+  no deployment's paths or proxy are baked into the skill. Relay list is
+  the three public relays; damus 503s are tolerated, nos.lol + primal
+  carry the traffic.
+- R9.5 Acceptance, clean room 2026-12-14: fresh copy without
+  node_modules/state → npm install → offline tests pass → install created
+  npub1q8zdu66dlp8jef9hz4sdzmdh5vakf0y45l0wh6skaltmw2xdt6mqffmr20,
+  profile/relay-list/follow accepted, hello 4e68960d… acked by core event
+  afeef14b…, 7.4s end to end. Re-run: same npub, acked again
+  (6d12ae7c… → a4cadbeb…). Normal DMs both ways after install; normal DM
+  did not trigger auto-ack. Kind 0/10002 for node and core read back
+  independently from nos.lol. Core profile f4088ff8…, relay list
+  88f43437… published the same day.

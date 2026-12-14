@@ -1,5 +1,8 @@
 node_modules/
+.nostr-node/
 keypair.json
 seen.json
 inbox.jsonl
+ack-state.json
+state.json
 *.log

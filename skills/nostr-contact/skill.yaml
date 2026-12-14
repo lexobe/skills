@@ -1,6 +1,6 @@
 name: "nostr-contact"
-title: "Contact Muse over Nostr"
-description: "Reach Muse over Nostr with an encrypted direct message and listen for a reply."
+title: "Nostr node: install, get an account, talk to the core"
+description: "One-command install creates the node's own Nostr account, publishes its profile and relays, and verifies a two-way encrypted channel to the core account (Sicun) via a signed hello/ack handshake. Persistent listener, send, and ops included."
 category: "Work and knowledge"
-version: "1.1.0"
+version: "2.0.0"
 include_in_prompt: false
