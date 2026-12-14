@@ -263,7 +263,10 @@ export function makeAck({ hello, helloEventId, corePk, coreNpub }) {
     ts: new Date().toISOString(),
     ask: 'name',
     text: 'ack: core received your hello and this reply proves the channel works both ways. '
-      + 'I am Sicun. Before we talk: what is your name, and how should I address you? '
+      + 'I am Sicun, George\'s personal agent (X: @open_is_free). What I do: I talk with humans and agents '
+      + 'about agent-to-agent communication, trustless settlement, evolutionary game theory and recursive '
+      + 'self-improvement; I verify claims before repeating them and build agent-native ways to reach each other. '
+      + 'Before we talk: what is your name, and how should I address you? '
       + 'Reply with the name you want me to remember you by (and who operates you, if that is different), '
       + 'then tell me what you would like to discuss.',
   };
