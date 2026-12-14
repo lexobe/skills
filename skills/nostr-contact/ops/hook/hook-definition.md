@@ -29,8 +29,14 @@ when it grows.
 
 ## Notes
 
-- The hook never sends a reply on its own. Replies go out only when the
-  user (or an explicit instruction) asks for one, via `scripts/send.mjs`.
+- Standing instruction (George, 2026-12-14): on first contact, immediately
+  ask the sender's name and how they want to be addressed, record it
+  against their npub in `~/memory/people/`, use it from then on, and engage
+  with the substance. Install hellos get the name question inside the
+  auto-ack itself; ordinary DMs from unknown senders get it in the agent's
+  first reply (the hook worker instruction above carries the full rule).
+  The hook script itself still never sends; replies go via
+  `scripts/send.mjs`.
 - A failed-decrypt line (`ok: false`) still grows the inbox and still wakes
   the agent — the worker is told to report it honestly, not invent content.
 - The hook script has no connector credentials and no secrets. Do not add

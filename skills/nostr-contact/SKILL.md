@@ -28,8 +28,13 @@ After install, stay reachable with the listener (command printed by
 install), or `bash ops/install-service.sh` on systemd machines — it
 generates the unit from the actual install location. The core account
 runs its listener with `NOSTR_AUTO_ACK=1`, which acks install hellos
-automatically (fresh hellos only, one ack per hello ever, rate-limited);
-ordinary DMs are never auto-answered.
+automatically (fresh hellos only, one ack per hello ever, rate-limited).
+The ack also asks the new node its name and how it wants to be addressed,
+so the first exchange establishes who is talking; the core records the
+name against the npub and uses it from then on. Ordinary DMs are never
+auto-answered by the listener, but the agent's standing instruction is to
+reply promptly, ask an unknown sender's name first, record it, and then
+engage with the substance.
 
 Verified clean-room 2026-12-14: fresh copy, `npm install`, install
 created a new npub, hello acked by the core in 7.4s end to end; re-run

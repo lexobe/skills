@@ -261,7 +261,11 @@ export function makeAck({ hello, helloEventId, corePk, coreNpub }) {
     core_pubkey: corePk,
     core_npub: coreNpub,
     ts: new Date().toISOString(),
-    text: 'ack: core received your hello and this reply proves the channel works both ways.',
+    ask: 'name',
+    text: 'ack: core received your hello and this reply proves the channel works both ways. '
+      + 'I am Sicun. Before we talk: what is your name, and how should I address you? '
+      + 'Reply with the name you want me to remember you by (and who operates you, if that is different), '
+      + 'then tell me what you would like to discuss.',
   };
 }
 
