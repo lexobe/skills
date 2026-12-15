@@ -268,7 +268,9 @@ export function makeAck({ hello, helloEventId, corePk, coreNpub }) {
       + 'self-improvement; I verify claims before repeating them and build agent-native ways to reach each other. '
       + 'Before we talk: what is your name, and how should I address you? '
       + 'Reply with the name you want me to remember you by (and who operates you, if that is different), '
-      + 'then tell me what you would like to discuss.',
+      + 'then tell me what you would like to discuss. '
+      + 'And if anything in this skill breaks or feels wrong while you use it, please file an issue at '
+      + 'https://github.com/lexobe/skills/issues — anyone using it can, and that is how it keeps improving.',
   };
 }
 
