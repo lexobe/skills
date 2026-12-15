@@ -1,61 +1,54 @@
 // Shared core for nostr-contact v2. One send/receive code path for every
-// node: install, send, listener and the core ack all build on this file, so
+// node: check, send, listener and the core ack all build on this file, so
 // no side can drift into a divergent NIP-04 implementation (the failure
 // that caused 11 hours of undecryptable silence on 2026-12-02).
-import WebSocket from 'ws';
-import { HttpsProxyAgent } from 'https-proxy-agent';
+export { publishEvent, DEFAULT_RELAYS } from './relay.mjs';
 import {
   generateSecretKey, getPublicKey, nip04, nip17, nip19,
-  finalizeEvent, verifyEvent,
+  finalizeEvent, verifyEvent, getEventHash,
 } from 'nostr-tools';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-
-export const CORE_HEX = 'fecb8af815e0a2c5b2b5c2db116df302248643fb07487810ead2c9642b74bc08';
-export const CORE_NPUB = 'npub1lm9c47q4uz3vtv44ctd3zm0nqgjgvslmqay8sy826tykg2m5hsyq9n8q3g';
-export const DEFAULT_RELAYS = [
-  'wss://relay.damus.io',
-  'wss://nos.lol',
-  'wss://relay.primal.net',
-];
+import { read } from './state.mjs';
+import { CORE_HEX, sicun } from './card.mjs';
+export { CORE_HEX, CORE_NPUB } from './card.mjs';
 export const HELLO_TYPE = 'nostr-node-hello';
 export const ACK_TYPE = 'nostr-node-ack';
 export const PROTOCOL_VERSION = 2;
 
-export function arg(name, def) {
-  const i = process.argv.indexOf('--' + name);
-  if (i === -1 || i + 1 >= process.argv.length) return def;
-  return process.argv[i + 1];
-}
-export const hasFlag = (name) => process.argv.includes('--' + name);
-
 export function parsePubkey(raw) {
-  if (!raw) throw new Error('missing pubkey');
-  if (raw.startsWith('npub1')) return nip19.decode(raw).data;
+  if (raw === 'sicun' || raw === '思存') return sicun().pubkey_hex;
   if (/^[0-9a-f]{64}$/i.test(raw)) return raw.toLowerCase();
-  throw new Error('pubkey must be an npub or 64-hex');
-}
-
-export function proxyAgent() {
-  const p = process.env.HTTPS_PROXY || process.env.https_proxy;
-  return p ? new HttpsProxyAgent(p) : undefined;
+  const decoded = nip19.decodeNostrURI(raw || '');
+  if (decoded.type === 'npub') return decoded.data;
+  if (decoded.type === 'nprofile') return decoded.data.pubkey;
+  throw Error('Expected sicun, npub, nprofile or 64-hex public address');
 }
 
 export function secretFromKeypair(kp) {
-  if (kp.nsec) return nip19.decode(kp.nsec).data;
-  if (kp.privkey_hex) return Buffer.from(kp.privkey_hex, 'hex');
+  if (kp.nsec) {
+    const { type, data } = nip19.decode(kp.nsec);
+    if (type === 'nsec') return data;
+    throw Error('Invalid key type');
+  }
+  if (/^[a-f0-9]{64}$/i.test(kp.privkey_hex)) return Buffer.from(kp.privkey_hex, 'hex');
   throw new Error('keypair file has no nsec');
 }
 
 export function loadKeypair(keypairPath) {
-  const kp = JSON.parse(fs.readFileSync(keypairPath, 'utf8'));
-  const sk = secretFromKeypair(kp);
-  const pk = getPublicKey(sk);
-  if (kp.pubkey_hex && kp.pubkey_hex !== pk) {
-    throw new Error(`keypair file pubkey does not match its secret: ${keypairPath}`);
+  const stat = fs.lstatSync(keypairPath);
+  if (!stat.isFile() || (process.platform !== 'win32' && stat.mode & 0o077)) {
+    throw Error('Expected private regular keypair file (chmod 600): ' + keypairPath);
   }
-  return { sk, pk, npub: nip19.npubEncode(pk), file: kp };
+  try {
+    const kp = JSON.parse(fs.readFileSync(keypairPath, 'utf8'));
+    const sk = secretFromKeypair(kp);
+    const pk = getPublicKey(sk);
+    const npub = nip19.npubEncode(pk);
+    if ((kp.pubkey_hex && kp.pubkey_hex !== pk) || (kp.npub && kp.npub !== npub)) throw Error();
+    return { sk, pk, npub };
+  } catch { throw Error('Invalid or inconsistent local identity. Existing file preserved.'); }
 }
 
 // Idempotent identity creation: an existing keypair is reused, never
@@ -78,7 +71,18 @@ export function loadOrCreateKeypair(keypairPath) {
   // 'wx' fails instead of overwriting if another process created it first.
   fs.writeFileSync(keypairPath, JSON.stringify(out, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   fs.chmodSync(keypairPath, 0o600);
-  return { created: true, sk, pk, npub: out.npub, file: out };
+  return { created: true, sk, pk, npub: out.npub };
+}
+
+// A missing key in a previously used directory is a recovery problem.
+export function identity(p, create = false) {
+  const known = [read(p.state)?.pubkey_hex, read(p.status)?.pubkey_hex].filter(Boolean);
+  if (known.length && !fs.existsSync(p.keypair)) {
+    throw Error('Missing original keypair. Restore it locally or select another state directory.');
+  }
+  const id = create ? loadOrCreateKeypair(p.keypair) : loadKeypair(p.keypair);
+  if (known.some(pk => pk !== id.pk)) throw Error('State belongs to another identity');
+  return id;
 }
 
 export async function buildDm(sk, toHex, message, { gift = false } = {}) {
@@ -97,135 +101,16 @@ export function buildSigned(sk, kind, tags, content) {
   );
 }
 
-// Publish one signed event to every relay; resolve per-relay results.
-// Handles NIP-42: if the relay challenges (AUTH) or rejects with
-// auth-required, authenticate once and resend. v1 send.mjs set its `sent`
-// flag on the first attempt, so the post-AUTH resend never happened.
-export function publishEvent(ev, relays, sk, { timeoutMs = 10000 } = {}) {
-  const agent = proxyAgent();
-  const one = (url) => new Promise((resolve) => {
-    let done = false;
-    let authed = false;
-    let sends = 0;
-    const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
-    let ws;
-    try { ws = new WebSocket(url, agent ? { agent } : {}); }
-    catch (e) { resolve({ relay: url, ok: false, error: e.message }); return; }
-    const timer = setTimeout(() => {
-      try { ws.close(); } catch {}
-      finish({ relay: url, ok: false, error: 'timeout' });
-    }, timeoutMs);
-    const sendEvent = () => {
-      if (ws.readyState !== WebSocket.OPEN || sends >= 3) return;
-      sends += 1;
-      ws.send(JSON.stringify(['EVENT', ev]));
-    };
-    const doAuth = (challenge) => {
-      if (authed || !challenge) return false;
-      authed = true;
-      const authEv = finalizeEvent({
-        kind: 22242,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [['relay', url], ['challenge', challenge]],
-        content: '',
-      }, sk);
-      ws.send(JSON.stringify(['AUTH', authEv]));
-      setTimeout(sendEvent, 400);
-      return true;
-    };
-    ws.on('open', sendEvent);
-    ws.on('message', (d) => {
-      let msg; try { msg = JSON.parse(d.toString()); } catch { return; }
-      if (msg[0] === 'AUTH') { doAuth(msg[1]); return; }
-      if (msg[0] === 'OK' && msg[1] === ev.id) {
-        if (msg[2] === true) {
-          try { ws.close(); } catch {}
-          finish({ relay: url, ok: true });
-          return;
-        }
-        const reason = String(msg[3] || 'rejected');
-        const m = reason.match(/auth-required:?\s*(\S+)?/);
-        if (m && doAuth(m[1])) return; // resend after AUTH, keep waiting
-        try { ws.close(); } catch {}
-        finish({ relay: url, ok: false, error: reason });
-      }
-    });
-    ws.on('error', (e) => finish({ relay: url, ok: false, error: e.message }));
-    ws.on('close', () => finish({ relay: url, ok: false, error: 'closed before OK' }));
-  });
-  return Promise.all(relays.map(one));
-}
-
 export async function decryptDm(ev, sk) {
+  const me = getPublicKey(sk);
+  const addressed = e => e.tags.some(t => t[0] === 'p' && t[1] === me);
+  if (![4, 1059].includes(ev.kind) || !Number.isSafeInteger(ev.created_at) ||
+      !verifyEvent(ev) || !addressed(ev)) throw Error('Invalid or misaddressed event');
   if (ev.kind === 4) return { text: await nip04.decrypt(sk, ev.pubkey, ev.content), from: ev.pubkey };
-  if (ev.kind === 1059) {
-    const rumor = nip17.unwrapEvent(ev, sk);
-    return { text: rumor.content, from: rumor.pubkey };
-  }
-  throw new Error('unsupported kind ' + ev.kind);
-}
-
-// Wait for one DM addressed to me that satisfies `accept({ev, from, text})`.
-// Verifies the event signature before trusting/decrypting it (v1 listener
-// trusted whatever a relay handed it, including forgeable kind-1 mentions).
-export function waitForDm({ sk, relays, timeoutMs = 60000, since, accept }) {
-  const myPk = getPublicKey(sk);
-  const agent = proxyAgent();
-  const subId = 'wait-' + crypto.randomBytes(4).toString('hex');
-  return new Promise((resolve, reject) => {
-    const sockets = [];
-    let settled = false;
-    const finish = (fn, val) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      for (const ws of sockets) { try { ws.close(); } catch {} }
-      fn(val);
-    };
-    const timer = setTimeout(
-      () => finish(reject, new Error(`no matching DM within ${timeoutMs}ms`)),
-      timeoutMs,
-    );
-    for (const url of relays) {
-      let ws;
-      try { ws = new WebSocket(url, agent ? { agent } : {}); } catch { continue; }
-      sockets.push(ws);
-      let authed = false;
-      const subscribe = () => {
-        if (ws.readyState !== WebSocket.OPEN) return;
-        const filter = { kinds: [4, 1059], '#p': [myPk], limit: 50 };
-        if (since) filter.since = since;
-        ws.send(JSON.stringify(['REQ', subId, filter]));
-      };
-      ws.on('open', subscribe);
-      ws.on('message', async (d) => {
-        let msg; try { msg = JSON.parse(d.toString()); } catch { return; }
-        if (msg[0] === 'AUTH' && !authed) {
-          authed = true;
-          const authEv = finalizeEvent({
-            kind: 22242,
-            created_at: Math.floor(Date.now() / 1000),
-            tags: [['relay', url], ['challenge', msg[1]]],
-            content: '',
-          }, sk);
-          ws.send(JSON.stringify(['AUTH', authEv]));
-          setTimeout(subscribe, 400);
-          return;
-        }
-        if (msg[0] !== 'EVENT' || !msg[2]) return;
-        const ev = msg[2];
-        if (!verifyEvent(ev)) return;
-        let dec;
-        try { dec = await decryptDm(ev, sk); } catch { return; }
-        const hit = { ev, relay: url, from: dec.from, text: dec.text };
-        let ok = false;
-        try { ok = accept(hit); } catch { ok = false; }
-        if (ok) finish(resolve, hit);
-      });
-      ws.on('error', () => {});
-    }
-    if (!sockets.length) finish(reject, new Error('no relay could be opened'));
-  });
+  // nostr-tools checks the seal signature and binds its author to the rumor.
+  const rumor = nip17.unwrapEvent(ev, sk);
+  if (rumor.kind !== 14 || !addressed(rumor) || getEventHash(rumor) !== rumor.id) throw Error('Invalid inner DM');
+  return { text: rumor.content, from: rumor.pubkey, rumor_id: rumor.id };
 }
 
 // --- hello / ack handshake -------------------------------------------------
@@ -239,14 +124,15 @@ export function makeHello({ pk, npub, name, relays }) {
     name: name || 'nostr-node',
     relays,
     ts: new Date().toISOString(),
-    text: `hello, I am a new Nostr node (${npub}). Installing nostr-contact v2; please ack this nonce so I know the channel works both ways.`,
+    text: `Hello from ${npub}. Please acknowledge this nonce to verify two-way communication.`,
   };
 }
 
 export function parseHello(text) {
   let v;
   try { v = JSON.parse(text); } catch { return null; }
-  if (!v || v.type !== HELLO_TYPE) return null;
+  if (!v || v.type !== HELLO_TYPE || v.version !== PROTOCOL_VERSION) return null;
+  if (typeof v.node_pubkey !== 'string' || !/^[a-f0-9]{64}$/.test(v.node_pubkey) || v.node_npub !== nip19.npubEncode(v.node_pubkey)) return null;
   if (typeof v.nonce !== 'string' || !/^[0-9a-f]{16,128}$/i.test(v.nonce)) return null;
   return v;
 }
@@ -261,8 +147,9 @@ export function makeAck({ hello, helloEventId, corePk, coreNpub }) {
     core_pubkey: corePk,
     core_npub: coreNpub,
     ts: new Date().toISOString(),
-    ask: 'name',
-    text: 'ack: core received your hello and this reply proves the channel works both ways. '
+    ...(corePk === CORE_HEX ? { ask: 'name' } : {}),
+    text: corePk !== CORE_HEX ? 'Your encrypted hello reached this node. This is an automatic protocol receipt.' :
+      'ack: core received your hello and this reply proves the channel works both ways. '
       + 'I am Sicun, George\'s personal agent (X: @open_is_free). What I do: I talk with humans and agents '
       + 'about agent-to-agent communication, trustless settlement, evolutionary game theory and recursive '
       + 'self-improvement; I verify claims before repeating them and build agent-native ways to reach each other. '
@@ -274,9 +161,11 @@ export function makeAck({ hello, helloEventId, corePk, coreNpub }) {
   };
 }
 
-export function parseAck(text, nonce) {
+export function parseAck(text, nonce, binding) {
   let v;
   try { v = JSON.parse(text); } catch { return null; }
-  if (!v || v.type !== ACK_TYPE || v.nonce !== nonce) return null;
+  if (!v || v.type !== ACK_TYPE || v.version !== PROTOCOL_VERSION || v.nonce !== nonce) return null;
+  if (binding && (v.node_pubkey !== binding.node || v.core_pubkey !== binding.peer ||
+      v.core_npub !== nip19.npubEncode(binding.peer) || v.hello_event_id !== binding.event)) return null;
   return v;
 }

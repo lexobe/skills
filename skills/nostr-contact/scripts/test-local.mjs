@@ -15,10 +15,10 @@ const kpPath = path.join(dir, 'keypair.json');
 
 const a = loadOrCreateKeypair(kpPath);
 assert.equal(a.created, true);
-assert.equal(fs.statSync(kpPath).mode & 0o777, 0o600, 'keypair must be 0600');
+if (process.platform !== 'win32') assert.equal(fs.statSync(kpPath).mode & 0o777, 0o600, 'keypair must be 0600');
 const b = loadOrCreateKeypair(kpPath);
 assert.equal(b.created, false, 'second load must reuse, not overwrite');
-assert.equal(b.npub, a.npub, 'npub must be stable across install re-runs');
+assert.equal(b.npub, a.npub, 'npub must be stable across keygen re-runs');
 
 const core = loadOrCreateKeypair(path.join(dir, 'core.json'));
 const hello = makeHello({ pk: a.pk, npub: a.npub, name: 'test-node', relays: ['wss://nos.lol'] });

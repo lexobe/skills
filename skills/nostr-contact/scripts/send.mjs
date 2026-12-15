@@ -1,46 +1,34 @@
-// Send an encrypted Nostr DM: NIP-04 kind 4 by default, NIP-17 gift wrap
-// with --gift. Same shared code path as install/listener (scripts/lib.mjs).
-// Usage:
-//   node scripts/send.mjs --to <npub-or-hex> --message "hello" --keyfile ./keypair.json
-// Exits 0 when at least one relay accepts the event, 1 otherwise.
-// --key <nsec> still works but exposes the secret in the process list;
-// prefer --keyfile.
-import { nip19 } from 'nostr-tools';
-import {
-  DEFAULT_RELAYS, arg, hasFlag, parsePubkey, loadKeypair,
-  buildDm, publishEvent,
-} from './lib.mjs';
+import fs from 'node:fs';
+import { buildDm, identity, parsePubkey, publishEvent } from './lib.mjs';
+import { relayList, timeout } from './relay.mjs';
+import { answered, lock, mark, options, paths, records } from './state.mjs';
 
-const toRaw = arg('to');
-const message = arg('message');
-if (!toRaw || !message) {
-  console.error('usage: node scripts/send.mjs --to <npub-or-hex> --message "..." --keyfile ./keypair.json [--gift] [--relays <csv>]');
+const args = options(['to', 'reply-to', 'keyfile', 'message', 'relays', 'timeout'], ['stdin', 'gift']);
+const p = paths(args['state-dir']);
+const reply = args['reply-to'];
+if (!!reply === !!args.to || !!args.message === !!args.stdin) {
+  console.error('Choose --to ADDRESS or --reply-to ID, and --message TEXT or --stdin');
   process.exit(2);
 }
-const toHex = parsePubkey(toRaw);
-
-let sk; let myPk;
-const keyfile = arg('keyfile');
-const keyArg = arg('key');
-if (keyfile) {
-  ({ sk, pk: myPk } = loadKeypair(keyfile));
-} else if (keyArg) {
-  console.error('warning: --key puts the secret in the process list; prefer --keyfile');
-  if (keyArg.startsWith('nsec1')) sk = nip19.decode(keyArg).data;
-  else if (/^[0-9a-f]{64}$/i.test(keyArg)) sk = Buffer.from(keyArg, 'hex');
-  else { console.error('--key must be an nsec or 64-hex secret'); process.exit(2); }
-  const { getPublicKey } = await import('nostr-tools');
-  myPk = getPublicKey(sk);
-} else {
-  console.error('give --keyfile <path>');
-  process.exit(2);
-}
-
-const relays = (arg('relays', DEFAULT_RELAYS.join(','))).split(',').map((s) => s.trim()).filter(Boolean);
-const ev = await buildDm(sk, toHex, message, { gift: hasFlag('gift') });
-console.log('event:', ev.id, 'kind:', ev.kind, 'from:', myPk.slice(0, 12) + '...');
-const results = await publishEvent(ev, relays, sk, { timeoutMs: Number(arg('timeout', '10000')) });
-for (const r of results) console.log(r.relay, r.ok ? 'OK' : 'FAIL', r.error || '');
-if (results.some((r) => r.ok)) { console.log('delivered to at least one relay'); process.exit(0); }
-console.log('no relay accepted the event');
-process.exit(1);
+const message = args.stdin ? fs.readFileSync(0, 'utf8') : args.message;
+if (!message.trim()) throw Error('Empty message');
+const { pk, sk, npub } = identity({ ...p, keypair: args.keyfile || p.keypair });
+let to, gift = args.gift;
+if (reply) {
+  if (!/^[a-f0-9]{64}$/.test(reply)) throw Error('Use full event ID');
+  lock(p.answered + '.' + reply + '.lock');
+  const rec = records(p.inbox).find(r => r.id === reply);
+  if (!rec || rec.to !== pk) throw Error('No matching verified message for this identity');
+  if (answered(p.answered).answered.includes(reply)) throw Error('Already handled. No new message sent.');
+  to = parsePubkey(rec.from);
+  gift ||= rec.kind === 1059;
+} else to = parsePubkey(args.to);
+const relays = relayList(p, args.relays);
+const ev = await buildDm(sk, to, message, { gift });
+const attempted_at = new Date().toISOString();
+const results = await publishEvent(ev, relays, sk, { timeoutMs: timeout(args.timeout) });
+const accepted = results.some(r => r.ok);
+console.log(JSON.stringify({ npub, attempted_at, event_id: ev.id, from: pk, to, kind: ev.kind, reply_to: reply,
+  relay_accepted: accepted, results }, null, args.json ? 0 : 2));
+if (!accepted) process.exitCode = 1;
+else if (reply) mark(p.answered, reply, ev.id);

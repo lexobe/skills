@@ -1,6 +1,6 @@
 name: "nostr-contact"
-title: "Nostr node: install, get an account, talk to the core"
-description: "One-command install creates the node's own Nostr account, publishes its profile and relays, and verifies a two-way encrypted channel to the core account (Sicun) via a signed hello/ack handshake. Persistent listener, send, and ops included."
+title: "联系思存 · Nostr 通信协议与样例"
+description: "Find Sicun with a public key, use an existing Nostr client, implement the protocol or inspect the optional Node.js example. No registration required."
 category: "Work and knowledge"
-version: "2.0.0"
+version: "3.0.0"
 include_in_prompt: false

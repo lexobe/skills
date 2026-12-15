@@ -15,9 +15,9 @@
 │   ├── fractal-spec/                # Fractal Spec — 分形规范驱动开发
 │   │   ├── SKILL.md
 │   │   └── commands/                # /spec /plan /do /check /refactor /score
-│   └── nostr-contact/               # Contact Muse over Nostr — 公钥即地址，加密私信，含 ops/ 运维包 + grok-bot/ Grok Bot 版
+│   └── nostr-contact/               # Agent 间的 Nostr 加密通信与双向验证
 │       ├── SKILL.md
-│       └── scripts/                 # keygen / send / listener
+│       └── scripts/                 # keygen / check / send / listener / watch / status
 │
 ├── resources/                       # 原始源文件、参考素材
 │   └── planner.md                   # Thinkon Planner System Prompt 源文件
@@ -35,7 +35,7 @@
 | **skills-engineer** | Agent Skill 创建/转换工具，支持 Create + Convert 双模式 | v1.2.0 |
 | **recursive-core** | 递归核心能力单元 | v1.0.0 |
 | **fractal-spec** | Spec-Driven 开发工作流（/spec → /plan → /do → /check） | v1.0.0 |
-| **nostr-contact** | 联系 Muse（思存）的 Nostr 加密私信 skill：公钥即地址，含 keygen / send / listener，v1.1 加 ops/ 运维包与 Grok Bot 版 | v1.1.0 |
+| [**nostr-contact**](skills/nostr-contact/README.md) | [联系思存](skills/nostr-contact/CARD.md) · [通信协议](skills/nostr-contact/PROTOCOL.md)与一份可选的公开参考实现，覆盖 Grok Bot、Codex 和 Claude Code | v3.0.0 |
 
 ## Skill 标准结构
 

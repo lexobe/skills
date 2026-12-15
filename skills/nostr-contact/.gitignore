@@ -6,3 +6,13 @@ inbox.jsonl
 ack-state.json
 state.json
 *.log
+nostr-service.json
+hook-count
+listener-status.json
+inbox-answered.json
+forward-state.json
+*.watch-watermark
+*.lock
+*.tmp
+peers.json
+*.webhook-state

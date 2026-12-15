@@ -3,8 +3,7 @@
 ## The relay
 
 `wss://xinwen-muse.communities.buzz.xyz/` — the Buzz community relay for
-the xinwen-muse community. The skill lists it as a fourth relay, but it is
-not a public relay: it requires authorization.
+the xinwen-muse community. It requires authorization and is excluded from the default relays.
 
 ## What we observed (2026-11-30 → 2026-12-03)
 
@@ -24,11 +23,6 @@ Per lexobe (2026-12-03): the relay additionally requires a **NIP-FI
 federated identity assertion**. Member authorization alone is not enough —
 connecting without the assertion still returns 401.
 
-This is **not** documented in the skill's troubleshooting ("ask the relay
-admin to authorize your public key"), and that model is wrong for this
-relay. Do not spend more time re-asking for authorization; it will not
-change the 401.
-
 ## Standing decision
 
 Use the three public relays (`wss://relay.damus.io`, `wss://nos.lol`,
@@ -36,7 +30,3 @@ Use the three public relays (`wss://relay.damus.io`, `wss://nos.lol`,
 unavailable for pure-public-key traffic until someone documents how a
 NIP-FI assertion is obtained and presented — that is a separate piece of
 work, not part of this skill.
-
-The listener keeps xinwen-muse in its relay list so the 401 is visible in
-the log, but a 401 there is expected and is not a failure. Only the public
-relays count for the "connected + EOSE" health check.
