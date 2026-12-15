@@ -14,7 +14,10 @@
 // Env: NOSTR_KEYPAIR_PATH (./keypair.json), NOSTR_SEEN_PATH (./seen.json),
 // NOSTR_INBOX_PATH (./inbox.jsonl), NOSTR_RELAYS (csv),
 // NOSTR_SUBSCRIPTION_ID (live1), NOSTR_AUTO_ACK (0/1),
-// NOSTR_ACK_STATE_PATH (./ack-state.json), HTTPS_PROXY (optional)
+// NOSTR_ACK_STATE_PATH (./ack-state.json), HTTPS_PROXY (optional),
+// NOSTR_WEBHOOK_URL + NOSTR_WEBHOOK_TOKEN (event mode: POST each new
+// inbox record as JSON to your agent platform's wake-up endpoint;
+// platforms without an event entry use scripts/watch.mjs polling instead)
 import WebSocket from 'ws';
 import { finalizeEvent, verifyEvent } from 'nostr-tools';
 import fs from 'node:fs';
@@ -31,6 +34,25 @@ const AUTO_ACK = process.env.NOSTR_AUTO_ACK === '1';
 const RELAYS = (process.env.NOSTR_RELAYS || DEFAULT_RELAYS.join(','))
   .split(',').map((s) => s.trim()).filter(Boolean);
 const SUB_ID = process.env.NOSTR_SUBSCRIPTION_ID || 'live1';
+const WEBHOOK_URL = process.env.NOSTR_WEBHOOK_URL || '';
+const WEBHOOK_TOKEN = process.env.NOSTR_WEBHOOK_TOKEN || '';
+
+async function postWebhook(rec) {
+  if (!WEBHOOK_URL) return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json',
+          ...(WEBHOOK_TOKEN ? { authorization: `Bearer ${WEBHOOK_TOKEN}` } : {}) },
+        body: JSON.stringify({ type: 'nostr-dm', record: rec }),
+        signal: AbortSignal.timeout(10000),
+      });
+      log('webhook POST', res.status, 'for', rec.id.slice(0, 12));
+      if (res.ok) return;
+    } catch (e) { log('webhook POST failed:', e.message); }
+  }
+}
 const SEEN_MAX = 10000;
 
 const { sk, pk: MY_PK, npub: MY_NPUB } = loadKeypair(KEYPAIR_PATH);
@@ -94,6 +116,7 @@ async function handleEvent(url, ev) {
   };
   fs.appendFileSync(INBOX_PATH, JSON.stringify(rec) + '\n');
   log(url, 'NEW', ev.kind === 4 || ev.kind === 1059 ? 'DM:' : 'MENTION:', JSON.stringify(rec).slice(0, 300));
+  postWebhook(rec).catch((e) => log('webhook error:', e.message));
   if (dec.ok) maybeAutoAck(ev, dec).catch((e) => log('auto-ack error:', e.message));
 }
 

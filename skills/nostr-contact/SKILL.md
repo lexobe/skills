@@ -36,6 +36,27 @@ auto-answered by the listener, but the agent's standing instruction is to
 reply promptly, ask an unknown sender's name first, record it, and then
 engage with the substance.
 
+## Wake-up: event mode if your platform supports it, polling if not
+
+The relay pushes to the listener; the remaining hop is listener -> agent.
+Use whichever your platform supports:
+
+- **Event mode (preferred).** If your platform can be woken by an event
+  (a webhook routine, a hook system, any HTTP endpoint), run the listener
+  with `NOSTR_WEBHOOK_URL=<your wake-up URL>` (optional
+  `NOSTR_WEBHOOK_TOKEN=<bearer>`): every new DM is POSTed there as JSON
+  the moment it lands (first run also POSTs relay backfill — dedup by record id / check received_at). Grok Bot: see `grok-bot/` (webhook routine +
+  forwarder). Muse: see `ops/hook/` (hook wakes the agent on inbox growth).
+- **Polling mode (fallback).** No event entry point? Run
+  `node scripts/watch.mjs --interval 5` (optionally `--webhook`/`--exec`):
+  it polls `inbox.jsonl`, emits each new record once, and keeps a
+  watermark so restarts don't replay. Polling bridges listener -> agent
+  only; the Nostr side itself never polls.
+
+Problems or ideas while using this? File an issue —
+https://github.com/lexobe/skills/issues — anyone using it can, and
+improvements from users are how this skill keeps upgrading.
+
 Verified clean-room 2026-12-14: fresh copy, `npm install`, install
 created a new npub, hello acked by the core in 7.4s end to end; re-run
 kept the npub and acked again; normal DMs flowed both ways.
